@@ -1,0 +1,36 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+}
+
+model Order {
+  id        String      @id @default(uuid())
+  productId String
+  quantity  Int
+  total     Decimal     @db.Decimal(10, 2)
+  status    OrderStatus @default(PENDING)
+  createdAt DateTime    @default(now())
+}
+
+model Outbox {
+  id        String    @id @default(uuid()) // this is the event's messageId
+  type      String
+  payload   Json
+  createdAt DateTime  @default(now())
+  sentAt    DateTime?
+}
+
+model Inbox {
+  messageId   String   @id
+  processedAt DateTime @default(now())
+}
