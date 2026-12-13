@@ -27,6 +27,8 @@ Outbox columns: `id`, `type`, `payload`, `createdAt`, `sentAt`.
 
 No `payment.failed`: out of scope for this lab. **[review]**
 
+`total` travels as a decimal string (`"10.5"`), so the value stays exact between services.
+
 ## Queues
 
 One topic exchange. One queue per service.
