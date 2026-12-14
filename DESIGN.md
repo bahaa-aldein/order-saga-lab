@@ -13,7 +13,7 @@ Every service also has an inbox: `messageId` (primary key), `processedAt`.
 | Payments | `charges`: id, orderId, amount, createdAt<br>`refunds`: id, orderId, amount, createdAt **[review]** | yes |
 | Inventory | `stock`: productId, available **[review]**<br>`reservations`: id, orderId, productId, quantity | no **[review]** |
 
-Outbox columns: `id`, `type`, `payload`, `createdAt`, `sentAt`.
+Outbox columns: `id`, `type`, `payload`, `correlationId`, `createdAt`, `sentAt`.
 
 ## Events
 
@@ -48,7 +48,7 @@ No retry queue or dead-letter queue yet: F1 to F3 do not need them. **[review]**
 
 ## Required by the guide **[review]**
 
-- `correlationId`: created in Orders, carried in message properties, on every log line.
+- `correlationId`: one per order, created when `POST /orders` arrives and saved on the outbox row in the same transaction. Carried in message properties and copied by each consumer to its next event. On every log line.
 - `GET /orders/:id`, and `GET /health` in each service.
 - One Postgres container per service, each with its own user and password. No shared package.
 
