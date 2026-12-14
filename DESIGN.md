@@ -73,4 +73,4 @@ Ack only after the commit.
 
 - Inventory publishes without an outbox, so an event can be lost between the commit and the publish.
 - No `payment.failed` path, no authentication, correlation ids only.
-- No retry or dead-letter queue (remove this line if added).
+- No retry or dead-letter queue (remove this line if added). A message that is not valid JSON is logged and discarded; other failures are requeued after a delay.
