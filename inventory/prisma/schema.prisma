@@ -1,0 +1,26 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Stock {
+  productId String @id
+  available Int
+}
+
+model Reservation {
+  id        String   @id @default(uuid())
+  orderId   String   @unique // one per order, whatever the messageId
+  productId String
+  quantity  Int
+  createdAt DateTime @default(now())
+}
+
+model Inbox {
+  messageId   String   @id
+  processedAt DateTime @default(now())
+}

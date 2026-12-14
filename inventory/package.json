@@ -1,0 +1,27 @@
+{
+  "name": "inventory",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "worker": "tsx src/workers/inventory-worker.ts",
+    "start": "node dist/workers/inventory-worker.js",
+    "db:migrate": "prisma migrate dev",
+    "db:generate": "prisma generate",
+    "db:studio": "prisma studio",
+    "seed": "tsx src/scripts/seed-stock.ts"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "amqplib": "^2.4.2"
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.12",
+    "dotenv": "^18.0.10",
+    "prisma": "^7.10.1",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  }
+}
