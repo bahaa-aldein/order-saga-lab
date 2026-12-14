@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import express, { NextFunction, Request, Response } from "express";
 import { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../lib/db.js";
@@ -18,6 +19,7 @@ app.post("/orders", async (req: Request, res: Response): Promise<void> => {
     return;
   }
   const { productId, quantity, total } = result.order;
+  const correlationId = randomUUID();
 
   try {
     const orderId = await prisma.$transaction(
@@ -35,6 +37,7 @@ app.post("/orders", async (req: Request, res: Response): Promise<void> => {
               quantity: order.quantity,
               total: order.total,
             },
+            correlationId,
           },
         });
 
@@ -42,10 +45,13 @@ app.post("/orders", async (req: Request, res: Response): Promise<void> => {
       }
     );
 
+    console.log(
+      `[orders] accepted orderId=${orderId} correlationId=${correlationId}`
+    );
     res.status(202).json({ id: orderId });
   } catch (error: unknown) {
     console.error(
-      "[orders] could not save the order:",
+      `[orders] could not save the order correlationId=${correlationId}:`,
       error instanceof Error ? error.message : String(error)
     );
     res.status(503).json({ errors: ["could not save the order, try again"] });

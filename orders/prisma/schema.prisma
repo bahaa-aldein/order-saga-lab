@@ -23,11 +23,12 @@ model Order {
 }
 
 model Outbox {
-  id        String    @id @default(uuid()) // this is the event's messageId
-  type      String
-  payload   Json
-  createdAt DateTime  @default(now())
-  sentAt    DateTime?
+  id            String    @id @default(uuid()) // this is the event's messageId
+  type          String
+  payload       Json
+  correlationId String    // shared by every event of one order, so not unique
+  createdAt     DateTime  @default(now())
+  sentAt        DateTime?
 }
 
 model Inbox {

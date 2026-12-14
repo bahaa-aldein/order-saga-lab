@@ -13,6 +13,8 @@ export function startOutboxRelay(channel: ConfirmChannel): void {
   });
 
   async function publishRow(row: Outbox): Promise<void> {
+    const trace = `${row.id} (${row.type}) correlationId=${row.correlationId}`;
+
     const event = {
       id: row.id,
       type: row.type,
@@ -30,12 +32,13 @@ export function startOutboxRelay(channel: ConfirmChannel): void {
         mandatory: true,
         messageId: row.id, // the same id on every resend, so the inbox can dedupe
         contentType: "application/json",
+        correlationId: row.correlationId,
       }
     );
 
     if (returned.delete(row.id)) {
       // Leave sentAt empty so a later run tries again.
-      console.error(`[relay] no queue received ${row.id} (${row.type})`);
+      console.error(`[relay] no queue received ${trace}`);
       return;
     }
 
@@ -43,7 +46,7 @@ export function startOutboxRelay(channel: ConfirmChannel): void {
       where: { id: row.id },
       data: { sentAt: new Date() },
     });
-    console.log(`[relay] published ${row.id} (${row.type})`);
+    console.log(`[relay] published ${trace}`);
   }
 
   async function publishUnsentRows(): Promise<void> {
@@ -53,7 +56,14 @@ export function startOutboxRelay(channel: ConfirmChannel): void {
     });
 
     for (const row of rows) {
-      await publishRow(row);
+      try {
+        await publishRow(row);
+      } catch (error: unknown) {
+        console.error(
+          `[relay] publish failed ${row.id} correlationId=${row.correlationId}`
+        );
+        throw error; // stop the cycle so later rows are not sent out of order
+      }
     }
   }
 
