@@ -11,7 +11,7 @@ Every service also has an inbox: `messageId` (primary key), `processedAt`.
 | --- | --- | --- |
 | Orders | `orders`: id, productId, quantity, total, status, createdAt | yes |
 | Payments | `charges`: id, orderId (unique), amount, createdAt<br>`refunds`: id, orderId (unique), amount, createdAt **[review]** | yes |
-| Inventory | `stock`: productId, available **[review]**<br>`reservations`: id, orderId, productId, quantity | no **[review]** |
+| Inventory | `stock`: productId, available **[review]**<br>`reservations`: id, orderId (unique), productId, quantity | no **[review]** |
 
 Outbox columns: `id`, `type`, `payload`, `correlationId`, `createdAt`, `sentAt`.
 
