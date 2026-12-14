@@ -1,6 +1,9 @@
 import express, { NextFunction, Request, Response } from "express";
 import { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../lib/db.js";
+import { connect } from "../lib/rabbitmq.js";
+import { setupTopology } from "../lib/topology.js";
+import { startOutboxRelay } from "./outbox-relay.js";
 import { validateOrder } from "./validate-order.js";
 
 const PORT = process.env.PORT || 3000;
@@ -58,6 +61,17 @@ app.use((error: Error, _req: Request, res: Response, next: NextFunction) => {
   next(error);
 });
 
-app.listen(PORT, () => {
-  console.log(`Server is running on http://localhost:${PORT}`);
+async function main(): Promise<void> {
+  const { channel } = await connect();
+  await setupTopology(channel);
+  startOutboxRelay(channel);
+
+  app.listen(PORT, () => {
+    console.log(`Server is running on http://localhost:${PORT}`);
+  });
+}
+
+main().catch((error: unknown) => {
+  console.error("[orders] could not start:", error);
+  process.exit(1);
 });
