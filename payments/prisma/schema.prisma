@@ -9,14 +9,14 @@ datasource db {
 
 model Charge {
   id        String   @id @default(uuid())
-  orderId   String
+  orderId   String   @unique // one per order, whatever the messageId
   amount    Decimal  @db.Decimal(10, 2)
   createdAt DateTime @default(now())
 }
 
 model Refund {
   id        String   @id @default(uuid())
-  orderId   String
+  orderId   String   @unique // one per order, whatever the messageId
   amount    Decimal  @db.Decimal(10, 2)
   createdAt DateTime @default(now())
 }

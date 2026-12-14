@@ -10,7 +10,7 @@ Every service also has an inbox: `messageId` (primary key), `processedAt`.
 | Service | Business tables | Outbox |
 | --- | --- | --- |
 | Orders | `orders`: id, productId, quantity, total, status, createdAt | yes |
-| Payments | `charges`: id, orderId, amount, createdAt<br>`refunds`: id, orderId, amount, createdAt **[review]** | yes |
+| Payments | `charges`: id, orderId (unique), amount, createdAt<br>`refunds`: id, orderId (unique), amount, createdAt **[review]** | yes |
 | Inventory | `stock`: productId, available **[review]**<br>`reservations`: id, orderId, productId, quantity | no **[review]** |
 
 Outbox columns: `id`, `type`, `payload`, `correlationId`, `createdAt`, `sentAt`.
