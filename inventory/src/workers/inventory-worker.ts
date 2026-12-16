@@ -70,7 +70,7 @@ async function publishStockEvent(
   orderId: string,
   correlationId: string,
   type: OutgoingEvent["type"]
-): Promise<void> {
+): Promise<string> {
   const messageId = randomUUID();
   const event: OutgoingEvent = {
     id: messageId,
@@ -96,6 +96,8 @@ async function publishStockEvent(
   if (returned.delete(messageId)) {
     throw new Error(`no queue received ${messageId} (${type})`);
   }
+
+  return messageId;
 }
 
 async function handleMessage(
@@ -117,9 +119,14 @@ async function handleMessage(
   try {
     const reserved = await reserveStock(content.data, messageId);
     const type = reserved ? "stock.reserved" : "stock.failed";
-    await publishStockEvent(channel, content.data.orderId, correlationId, type);
+    const publishedId = await publishStockEvent(
+      channel,
+      content.data.orderId,
+      correlationId,
+      type
+    );
     console.log(
-      `[inventory] published ${type} orderId=${content.data.orderId} ${trace}`
+      `[inventory] published ${publishedId} (${type}) orderId=${content.data.orderId}, in reply to ${trace}`
     );
     channel.ack(message);
   } catch (error: unknown) {
