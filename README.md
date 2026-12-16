@@ -77,3 +77,28 @@ orders-worker    | [orders] orderId=fd9f0121-b7d1-4f43-b7ae-9d1c3d492e51 is now 
 ```
 
 The `correlationId` is the same before and after the restart, because it was saved on the outbox row in the same transaction as the order.
+
+### F3: duplicate delivery
+
+**How:** after the order from F2 was `CONFIRMED`, set `sentAt` back to null on its `order.created` outbox row. This is the state a crash leaves behind if the relay publishes and dies before it saves `sentAt`, so the relay sends the same message again, with the same `messageId`.
+
+**Expected** (written before the run):
+
+- Payments receives the message, the insert of its `messageId` into the inbox hits the primary key, and Payments acks it and logs a duplicate.
+- Inventory and the Orders worker do nothing, because no new event is published.
+- The number of charges, the stock and the order statuses stay the same.
+
+**Happened:** all of the above.
+
+```text
+orders-api      | [relay] published 47dc7540-0224-4569-bfc2-5cf24e396ad8 (order.created) correlationId=4b6bbb5d-d551-4766-857c-a94cabc0d848
+payments-worker | [payments] duplicate (Inbox), skipping 47dc7540-0224-4569-bfc2-5cf24e396ad8 (order.created) correlationId=4b6bbb5d-d551-4766-857c-a94cabc0d848
+```
+
+|                  | Before    | After     |
+| ---------------- | --------- | --------- |
+| Rows in `Charge` | 2         | 2         |
+| Stock of `p1`    | 9         | 9         |
+| Order from F2    | CONFIRMED | CONFIRMED |
+
+Delivery is at-least-once, so the message arrived twice. The inbox is what makes it take effect once.
