@@ -9,6 +9,7 @@ import {
   type PaymentSucceededData,
   type StockFailedData,
 } from "../lib/events.js";
+import { startHealthServer } from "../lib/health.js";
 import { connect, sleep } from "../lib/rabbitmq.js";
 import { setupTopology } from "../lib/topology.js";
 import { startOutboxRelay } from "./outbox-relay.js";
@@ -159,6 +160,7 @@ async function handleMessage(
 async function main(): Promise<void> {
   const { channel } = await connect();
   await setupTopology(channel);
+  startHealthServer(Number(process.env.HEALTH_PORT || 3001));
   startOutboxRelay(channel);
   await channel.prefetch(1);
 
