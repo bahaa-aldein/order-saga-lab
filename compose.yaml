@@ -12,7 +12,9 @@ services:
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      # A TCP check. rabbitmq-diagnostics runs as root and can create .erlang.cookie
+      # before the server does, which crashes the server on a first boot.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/5672"]
       interval: 10s
       timeout: 5s
       retries: 5
