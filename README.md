@@ -31,22 +31,7 @@ An order workflow split across three Node.js and TypeScript services (Orders, Pa
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    client["Client"] -->|"POST /orders"| orders["Orders<br/>API + worker"]
-    orders --- odb[("orders-db<br/>orders, outbox, inbox")]
-    payments["Payments<br/>worker"] --- pdb[("payments-db<br/>charges, refunds, outbox, inbox")]
-    inventory["Inventory<br/>worker"] --- idb[("inventory-db<br/>stock, reservations, inbox")]
-
-    orders -->|"order.created"| mq{{"RabbitMQ"}}
-    mq -->|"order.created"| payments
-    payments -->|"payment.succeeded"| mq
-    mq -->|"payment.succeeded"| inventory
-    inventory -->|"stock.reserved / stock.failed"| mq
-    mq -->|"stock.failed"| payments
-    payments -->|"payment.refunded"| mq
-    mq -->|"stock.reserved / payment.refunded"| orders
-```
+![Orders, Payments and Inventory services, each with its own database, communicating through RabbitMQ](docs/architecture.png)
 
 When there is stock:
 
