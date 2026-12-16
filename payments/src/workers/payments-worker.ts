@@ -5,6 +5,7 @@ import { prisma } from "../lib/db.js";
 import {
   type IncomingEvent,
   type OrderCreatedData,
+  type PaymentRefundedData,
   type PaymentSucceededData,
   type StockFailedData,
 } from "../lib/events.js";
@@ -49,14 +50,41 @@ async function chargeOrder(
   );
 }
 
-// TODO: the compensation. One transaction, same shape as chargeOrder.
-// The outgoing event is payment.refunded, with PaymentRefundedData as its payload.
+// The compensation. Refunds the amount that was actually charged.
+// Returns false if there is no charge for this order.
 async function refundOrder(
   data: StockFailedData,
   messageId: string,
   correlationId: string
-): Promise<void> {
-  throw new Error("refundOrder is not implemented");
+): Promise<boolean> {
+  const { orderId } = data;
+  const payload: PaymentRefundedData = { orderId };
+
+  return prisma.$transaction(
+    async (tx: Prisma.TransactionClient): Promise<boolean> => {
+      await tx.inbox.create({ data: { messageId } });
+
+      const charge = await tx.charge.findUnique({
+        where: { orderId },
+        select: { amount: true },
+      });
+      if (!charge) return false;
+
+      await tx.refund.create({
+        data: { orderId, amount: charge.amount },
+      });
+
+      await tx.outbox.create({
+        data: {
+          type: "payment.refunded",
+          payload,
+          correlationId,
+        },
+      });
+
+      return true;
+    }
+  );
 }
 
 // Returns null for a body that is not JSON: retrying it can never succeed.
@@ -90,7 +118,18 @@ async function handleMessage(
         `[payments] charged orderId=${content.data.orderId} ${trace}`
       );
     } else if (content.type === "stock.failed") {
-      await refundOrder(content.data, messageId, correlationId);
+      const refunded = await refundOrder(
+        content.data,
+        messageId,
+        correlationId
+      );
+      if (!refunded) {
+        console.error(
+          `[payments] no charge for orderId=${content.data.orderId}, discarding ${trace}`
+        );
+        channel.nack(message, false, false); // requeue=false
+        return;
+      }
       console.log(
         `[payments] refunded orderId=${content.data.orderId} ${trace}`
       );
