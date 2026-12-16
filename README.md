@@ -6,6 +6,20 @@ An order workflow split across three Node.js and TypeScript services (Orders, Pa
 
 **Stack:** Node.js 24, TypeScript, Express 5, Prisma 7, PostgreSQL 17, RabbitMQ 4, Docker Compose
 
+## Skills
+
+| Skill | Where to see it |
+| --- | --- |
+| Choreographed saga with a compensating action | [Refund on `stock.failed`](payments/src/workers/payments-worker.ts) |
+| Transactional outbox | [Order and event saved in one transaction](orders/src/api/orders-api.ts), [relay](orders/src/api/outbox-relay.ts) |
+| Idempotent consumers (inbox pattern) | [Payments worker](payments/src/workers/payments-worker.ts) |
+| Concurrency control | [Conditional stock update](inventory/src/workers/inventory-worker.ts) |
+| State transitions that are safe against late events | [Order status worker](orders/src/workers/orders-worker.ts) |
+| RabbitMQ: topic routing, publisher confirms, mandatory publishing, ack and nack | [Relay](orders/src/api/outbox-relay.ts), [topology](orders/src/lib/topology.ts) |
+| Database per service, with Prisma migrations | [`compose.yaml`](compose.yaml), [DESIGN.md](DESIGN.md) |
+| Containerization and health checks | [`compose.yaml`](compose.yaml), [Dockerfile](orders/Dockerfile) |
+| Failure testing: crash recovery and duplicate delivery | [Failure behavior](#failure-behavior) |
+
 ## Contents
 
 - [Architecture](#architecture)
@@ -62,9 +76,11 @@ Tables, payloads and consistency rules are in [DESIGN.md](DESIGN.md).
 
 You need Docker with Compose. These ports must be free: 3000, 3001, 3002, 3010, 5433, 5434, 5435, 5672, 15672. Payments are simulated, and the credentials in `compose.yaml` are for local use only.
 
-**1. Start everything.** This builds the services, runs the database migrations and waits until every service is healthy.
+**1. Clone the repository and start everything.** This builds the services, runs the database migrations and waits until every service is healthy.
 
 ```sh
+git clone https://github.com/bahaa-aldein/order-saga-lab.git
+cd order-saga-lab
 docker compose up --build -d --wait
 ```
 
