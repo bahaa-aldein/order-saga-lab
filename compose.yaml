@@ -12,7 +12,7 @@ services:
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -70,6 +70,139 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 10s
+
+  orders-migrate:
+    build: ./orders
+    command: ["npx", "prisma", "migrate", "deploy"]
+    environment:
+      DATABASE_URL: postgresql://orders_user:orders_pass@orders-db:5432/orders
+    depends_on:
+      orders-db:
+        condition: service_healthy
+
+  orders-api:
+    build: ./orders
+    init: true
+    restart: "no" # stays down after the F2 crash until you start it again
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://orders_user:orders_pass@orders-db:5432/orders
+      AMQP_URL: amqp://admin:secret@rabbitmq:5672
+      PORT: 3000
+      CRASH_AFTER_COMMIT: ${CRASH_AFTER_COMMIT:-0}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      orders-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:3000/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  orders-worker:
+    build: ./orders
+    command: ["node", "dist/workers/orders-worker.js"]
+    init: true
+    restart: unless-stopped
+    ports:
+      - "3010:3010"
+    environment:
+      DATABASE_URL: postgresql://orders_user:orders_pass@orders-db:5432/orders
+      AMQP_URL: amqp://admin:secret@rabbitmq:5672
+      HEALTH_PORT: 3010
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      orders-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:3010/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  payments-migrate:
+    build: ./payments
+    command: ["npx", "prisma", "migrate", "deploy"]
+    environment:
+      DATABASE_URL: postgresql://payments_user:payments_pass@payments-db:5432/payments
+    depends_on:
+      payments-db:
+        condition: service_healthy
+
+  payments-worker:
+    build: ./payments
+    init: true
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      DATABASE_URL: postgresql://payments_user:payments_pass@payments-db:5432/payments
+      AMQP_URL: amqp://admin:secret@rabbitmq:5672
+      HEALTH_PORT: 3001
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      payments-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:3001/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  inventory-migrate:
+    build: ./inventory
+    command: ["npx", "prisma", "migrate", "deploy"]
+    environment:
+      DATABASE_URL: postgresql://inventory_user:inventory_pass@inventory-db:5432/inventory
+    depends_on:
+      inventory-db:
+        condition: service_healthy
+
+  inventory-worker:
+    build: ./inventory
+    init: true
+    restart: unless-stopped
+    ports:
+      - "3002:3002"
+    environment:
+      DATABASE_URL: postgresql://inventory_user:inventory_pass@inventory-db:5432/inventory
+      AMQP_URL: amqp://admin:secret@rabbitmq:5672
+      HEALTH_PORT: 3002
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      inventory-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:3002/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 5s
+      timeout: 5s
+      retries: 10
       start_period: 10s
 
 volumes:
