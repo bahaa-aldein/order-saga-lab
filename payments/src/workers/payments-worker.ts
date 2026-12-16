@@ -6,6 +6,7 @@ import {
   type IncomingEvent,
   type OrderCreatedData,
   type PaymentSucceededData,
+  type StockFailedData,
 } from "../lib/events.js";
 import { connect, sleep } from "../lib/rabbitmq.js";
 import { setupTopology } from "../lib/topology.js";
@@ -48,6 +49,16 @@ async function chargeOrder(
   );
 }
 
+// TODO: the compensation. One transaction, same shape as chargeOrder.
+// The outgoing event is payment.refunded, with PaymentRefundedData as its payload.
+async function refundOrder(
+  data: StockFailedData,
+  messageId: string,
+  correlationId: string
+): Promise<void> {
+  throw new Error("refundOrder is not implemented");
+}
+
 // Returns null for a body that is not JSON: retrying it can never succeed.
 function parseEvent(message: ConsumeMessage): IncomingEvent | null {
   try {
@@ -77,6 +88,11 @@ async function handleMessage(
       await chargeOrder(content.data, messageId, correlationId);
       console.log(
         `[payments] charged orderId=${content.data.orderId} ${trace}`
+      );
+    } else if (content.type === "stock.failed") {
+      await refundOrder(content.data, messageId, correlationId);
+      console.log(
+        `[payments] refunded orderId=${content.data.orderId} ${trace}`
       );
     } else {
       console.warn(`[payments] no handler, message dropped ${trace}`);
