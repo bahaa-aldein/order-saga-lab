@@ -9,7 +9,9 @@
     "start": "node dist/api/orders-api.js",
     "db:migrate": "prisma migrate dev",
     "db:generate": "prisma generate",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "worker": "tsx src/workers/orders-worker.ts",
+    "start:worker": "node dist/workers/orders-worker.js"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
