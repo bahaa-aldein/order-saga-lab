@@ -31,14 +31,25 @@ function parseEvent(message: ConsumeMessage): IncomingEvent | null {
   }
 }
 
-// TODO: the inbox row and the status change, in one transaction.
 // Return true if the order moved to `status`, false if it was not allowed to.
 async function updateOrderStatus(
   orderId: string,
   status: OrderStatus,
   messageId: string
 ): Promise<boolean> {
-  throw new Error("updateOrderStatus is not implemented");
+  return prisma.$transaction(
+    async (tx: Prisma.TransactionClient): Promise<boolean> => {
+      await tx.inbox.create({ data: { messageId } });
+
+      const { count } = await tx.order.updateMany({
+        where: { id: orderId, status: "PENDING" },
+        data: { status },
+      });
+      if (count === 0) return false;
+
+      return true;
+    }
+  );
 }
 
 async function handleMessage(
