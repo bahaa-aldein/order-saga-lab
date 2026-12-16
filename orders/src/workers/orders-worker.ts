@@ -3,6 +3,7 @@ import { type OrderStatus, Prisma } from "../generated/prisma/client.js";
 import { QUEUE, RETRY_DELAY_MS } from "../lib/config.js";
 import { prisma } from "../lib/db.js";
 import { type IncomingEvent } from "../lib/events.js";
+import { startHealthServer } from "../lib/health.js";
 import { connect, sleep } from "../lib/rabbitmq.js";
 import { setupTopology } from "../lib/topology.js";
 
@@ -107,6 +108,7 @@ async function handleMessage(
 async function main(): Promise<void> {
   const { channel } = await connect();
   await setupTopology(channel);
+  startHealthServer(Number(process.env.HEALTH_PORT || 3010));
   await channel.prefetch(1);
 
   await channel.consume(QUEUE, async (message) => {

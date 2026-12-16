@@ -45,6 +45,14 @@ app.post("/orders", async (req: Request, res: Response): Promise<void> => {
       }
     );
 
+    // Failure test F2: die after the commit, before anything is published or answered.
+    if (process.env.CRASH_AFTER_COMMIT === "1") {
+      console.error(
+        `[orders] CRASH_AFTER_COMMIT orderId=${orderId} correlationId=${correlationId}`
+      );
+      process.exit(1);
+    }
+
     console.log(
       `[orders] accepted orderId=${orderId} correlationId=${correlationId}`
     );
@@ -55,6 +63,34 @@ app.post("/orders", async (req: Request, res: Response): Promise<void> => {
       error instanceof Error ? error.message : String(error)
     );
     res.status(503).json({ errors: ["could not save the order, try again"] });
+  }
+});
+
+app.get("/orders/:id", async (req: Request<{ id: string }>, res: Response) => {
+  try {
+    const order = await prisma.order.findUnique({
+      where: { id: req.params.id },
+    });
+    if (!order) {
+      res.status(404).json({ errors: ["order not found"] });
+      return;
+    }
+    res.json(order);
+  } catch (error: unknown) {
+    console.error(
+      "[orders] could not read the order:",
+      error instanceof Error ? error.message : String(error)
+    );
+    res.status(503).json({ errors: ["could not read the order, try again"] });
+  }
+});
+
+app.get("/health", async (_req: Request, res: Response) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ status: "ok" });
+  } catch {
+    res.status(503).json({ status: "unavailable" });
   }
 });
 
