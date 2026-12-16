@@ -1,5 +1,124 @@
 # order-saga-lab
 
+An order workflow split across three Node.js and TypeScript services (Orders, Payments, Inventory) that communicate through RabbitMQ and each own a PostgreSQL database. It uses a choreographed saga with a refund as the compensating action, a transactional outbox and idempotent consumers.
+
+> A learning lab that shows how an order saga, outbox and idempotent consumers work. It is not a production microservices system.
+
+**Stack:** Node.js 24, TypeScript, Express 5, Prisma 7, PostgreSQL 17, RabbitMQ 4, Docker Compose
+
+## Contents
+
+- [Architecture](#architecture)
+- [How to run](#how-to-run)
+- [Failure behavior](#failure-behavior)
+- [Design decisions](#design-decisions)
+- [Known limitations](#known-limitations)
+- [What I would change for production](#what-i-would-change-for-production)
+
+## Architecture
+
+```mermaid
+flowchart LR
+    client["Client"] -->|"POST /orders"| orders["Orders<br/>API + worker"]
+    orders --- odb[("orders-db<br/>orders, outbox, inbox")]
+    payments["Payments<br/>worker"] --- pdb[("payments-db<br/>charges, refunds, outbox, inbox")]
+    inventory["Inventory<br/>worker"] --- idb[("inventory-db<br/>stock, reservations, inbox")]
+
+    orders -->|"order.created"| mq{{"RabbitMQ"}}
+    mq -->|"order.created"| payments
+    payments -->|"payment.succeeded"| mq
+    mq -->|"payment.succeeded"| inventory
+    inventory -->|"stock.reserved / stock.failed"| mq
+    mq -->|"stock.failed"| payments
+    payments -->|"payment.refunded"| mq
+    mq -->|"stock.reserved / payment.refunded"| orders
+```
+
+When there is stock:
+
+```text
+order.created  ->  payment.succeeded  ->  stock.reserved  ->  order is CONFIRMED
+```
+
+When there is not:
+
+```text
+order.created  ->  payment.succeeded  ->  stock.failed  ->  payment.refunded  ->  order is CANCELLED
+```
+
+### Events
+
+| Event | Published by | Consumed by | What happens |
+| --- | --- | --- | --- |
+| `order.created` | Orders (outbox) | Payments | Payments saves a charge |
+| `payment.succeeded` | Payments (outbox) | Inventory | Inventory tries to reserve the stock |
+| `stock.reserved` | Inventory | Orders | The order becomes `CONFIRMED` |
+| `stock.failed` | Inventory | Payments | Payments saves a refund |
+| `payment.refunded` | Payments (outbox) | Orders | The order becomes `CANCELLED` |
+
+Tables, payloads and consistency rules are in [DESIGN.md](DESIGN.md).
+
+## How to run
+
+You need Docker with Compose. These ports must be free: 3000, 3001, 3002, 3010, 5433, 5434, 5435, 5672, 15672. Payments are simulated, and the credentials in `compose.yaml` are for local use only.
+
+**1. Start everything.** This builds the services, runs the database migrations and waits until every service is healthy.
+
+```sh
+docker compose up --build -d --wait
+```
+
+**2. Add stock** for a product.
+
+```sh
+docker compose exec inventory-worker npm run seed -- p1 10
+```
+
+**3. Place an order.**
+
+bash:
+
+```sh
+curl -X POST http://localhost:3000/orders -H "Content-Type: application/json" -d '{"productId":"p1","quantity":1,"total":49.99}'
+```
+
+PowerShell:
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://localhost:3000/orders -ContentType application/json -Body '{"productId":"p1","quantity":1,"total":49.99}'
+```
+
+The API answers `202` with the order ID. The order is `PENDING` at this point.
+
+**4. Check the order** a few seconds later, with the ID you got back. It should be `CONFIRMED`.
+
+```sh
+curl http://localhost:3000/orders/<id>
+```
+
+**5. Try the compensation.** Set the stock to 0, place another order, and check it again. It should end up `CANCELLED`, with a charge and a refund.
+
+```sh
+docker compose exec inventory-worker npm run seed -- p1 0
+```
+
+**Useful while it runs**
+
+```sh
+docker compose logs -f orders-api orders-worker payments-worker inventory-worker
+```
+
+- RabbitMQ management: http://localhost:15672 (user `admin`, password `secret`)
+- Health checks: `GET /health` on ports 3000 (Orders API), 3010 (Orders worker), 3001 (Payments), 3002 (Inventory)
+
+**Stop**
+
+```sh
+docker compose down
+```
+
+Add `-v` to also delete the databases and queues.
+
 ## Failure behavior
 
 ### F1: stock runs out
@@ -102,3 +221,39 @@ payments-worker | [payments] duplicate (Inbox), skipping 47dc7540-0224-4569-bfc2
 | Order from F2    | CONFIRMED | CONFIRMED |
 
 Delivery is at-least-once, so the message arrived twice. The inbox is what makes it take effect once.
+
+## Design decisions
+
+**Why choreography and not orchestration.** The flow is short: three steps and one compensation. Each service only needs to know which event it reacts to, so a coordinator would add a fourth component without removing much. The price is that no single place in the code shows the whole flow. With more steps or more branches, I would move to an orchestrator.
+
+**Why an outbox in Orders and Payments.** Saving to Postgres and publishing to RabbitMQ are two writes to two systems, and no transaction covers both. A crash between them would leave an order or a charge that no other service ever hears about. With the outbox, the event is saved in the same transaction as the business row and a relay publishes it afterwards. F2 shows this.
+
+**Why an inbox in every consumer.** Delivery is at-least-once. The relay can publish a message and crash before marking it as sent, and the broker redelivers anything that was not acked. The `messageId` is the primary key of the inbox and is inserted in the same transaction as the work, so a second delivery has no effect. F3 shows this.
+
+**Why `orderId` is also unique on charges, refunds and reservations.** The inbox stops the same message twice. It cannot stop two different messages about the same order. The unique constraint enforces the business rule itself: one charge, one refund and one reservation per order.
+
+**Why stock is taken with a conditional update.** Reading the stock, checking it and then subtracting lets two concurrent orders both pass the check. `UPDATE ... WHERE available >= quantity` does the check and the write in one statement, and the number of updated rows says whether it worked.
+
+**Why no shared package.** A shared package is an easy way to make services deploy together. The small RabbitMQ helper is copied into each service instead. The cost is some duplicated code.
+
+## Known limitations
+
+- **Inventory has no outbox.** It commits the reservation and then publishes. If it crashes between the two, or the publish fails, `stock.reserved` or `stock.failed` is never sent: the redelivered message hits the inbox and is skipped as a duplicate. The order stays `PENDING`, with the customer charged. This gap is left in on purpose.
+- **`POST /orders` is not idempotent.** If the response is lost (as in F2) and the client retries, that is a second order and a second charge.
+- **The client sends the total.** There is no price lookup, so the amount is not trustworthy.
+- **No `payment.failed` path.** Payments are simulated and always succeed.
+- **No dead-letter queue.** Discarded messages are logged and gone. A message that is valid JSON but has the wrong shape can be retried forever.
+- **One relay per service is assumed.** The relay does not lock the rows it reads, so several instances would publish the same rows. Consumers would deduplicate them, but it is wasted work.
+- **No authentication or authorization**, on the API or between services. Anyone who can publish to the broker can send events.
+- **Correlation IDs only.** There is no distributed tracing, metrics or alerting, and nothing detects an order that stays `PENDING`.
+
+## What I would change for production
+
+1. Give Inventory an outbox, written in the same transaction as the stock update and the reservation (and for `stock.failed` as well).
+2. Accept an `Idempotency-Key` header on `POST /orders`, created by the client once per purchase and stored under a unique constraint. A retry with the same key returns the original order.
+3. Compute the total on the server, from a price the server owns.
+4. Add retry limits and dead-letter queues, validate event payloads at runtime, and alert on dead-lettered messages.
+5. Detect sagas that are stuck: alert on orders that have been `PENDING` longer than expected.
+6. Let relays run in parallel safely with `SELECT ... FOR UPDATE SKIP LOCKED`.
+7. Move credentials into a secret store, and give each service its own broker user with permission to publish only its own events.
+8. Add distributed tracing with OpenTelemetry, and automated tests for F1 to F3.
