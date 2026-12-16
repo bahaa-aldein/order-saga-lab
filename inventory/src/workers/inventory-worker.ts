@@ -8,6 +8,7 @@ import {
   type OutgoingEvent,
   type PaymentSucceededData,
 } from "../lib/events.js";
+import { startHealthServer } from "../lib/health.js";
 import { connect, publishConfirmed, sleep } from "../lib/rabbitmq.js";
 import { setupTopology } from "../lib/topology.js";
 
@@ -141,6 +142,7 @@ async function handleMessage(
 async function main(): Promise<void> {
   const { channel } = await connect();
   await setupTopology(channel);
+  startHealthServer(Number(process.env.HEALTH_PORT || 3002));
   channel.on("return", (message) => {
     returned.add(message.properties.messageId);
   });
